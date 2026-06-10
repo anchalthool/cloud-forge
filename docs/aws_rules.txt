@@ -1,0 +1,7 @@
+All S3 buckets must have encryption enabled.
+
+All S3 buckets must block public access.
+
+Use CloudFormation YAML format.
+
+For development environments, use cost-optimized resources whenever possible.
