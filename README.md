@@ -118,14 +118,14 @@ curl -s -H "$H" localhost:8000/templates/$ID      # poll until PLANNED, then rea
 
 # 3. Approve the plan you just reviewed
 curl -s -H "$H" localhost:8000/templates/$ID/approve -H 'content-type: application/json' \
-  -d '{"approved_by": "pratik", "acknowledge_iam": false}'
+  -d '{"approved_by": "Alex", "acknowledge_iam": false}'
 
 # 4. Deploy (async): applies exactly the approved plan
 curl -s -X POST -H "$H" localhost:8000/templates/$ID/deploy
 
 # 5. Tear down when finished
 curl -s -H "$H" localhost:8000/templates/$ID/destroy -H 'content-type: application/json' \
-  -d '{"confirm": "'$ID'", "requested_by": "pratik"}'
+  -d '{"confirm": "'$ID'", "requested_by": "Alex"}'
 
 # Audit trail
 curl -s -H "$H" localhost:8000/templates/$ID/events
