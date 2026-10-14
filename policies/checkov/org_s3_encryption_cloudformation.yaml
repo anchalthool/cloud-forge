@@ -1,0 +1,10 @@
+metadata:
+  id: "CKV2_ORG_2"
+  name: "Ensure every S3 bucket declares BucketEncryption"
+  category: "ENCRYPTION"
+definition:
+  cond_type: attribute
+  resource_types:
+    - AWS::S3::Bucket
+  attribute: BucketEncryption.ServerSideEncryptionConfiguration
+  operator: exists

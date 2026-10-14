@@ -1,174 +1,185 @@
-import uuid
-from enum import Enum
+"""CloudForge API.
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from langchain_google_genai import ChatGoogleGenerativeAI
+All endpoints except /health require the `X-API-Key` header. Long-running
+cloud operations (plan, deploy, destroy) return 202 immediately and run in
+the background. Poll `GET /templates/{id}` for the result.
+"""
 
-from rag.retriever import get_context
-from app.s3_upload import upload_template_to_s3
-from app.db import init_db
-from datetime import datetime
-from app.db import save_request
-from app.db import get_request
-from app.terraform_runner import run_terraform_plan, run_terraform_apply
-from app.cloudformation_runner import (
-    validate_cloudformation_template,
-    deploy_cloudformation_template
+from __future__ import annotations
+
+import logging
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import BackgroundTasks, Depends, FastAPI, Query, Request, status
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.config import PROJECT_ROOT, get_settings
+from app.container import build_workflow
+from app.models import (
+    ApproveRequest,
+    DestroyRequest,
+    EventView,
+    GenerateRequest,
+    RejectRequest,
+    RequestView,
+    Status,
+)
+from app.process import resolve_tool
+from app.security import require_api_key
+from app.workflow import Workflow, WorkflowError
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO"),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+log = logging.getLogger("cloudforge")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if getattr(app.state, "workflow", None) is None:
+        settings = get_settings()
+        if settings.demo_mode:
+            from app.demo import build_demo_workflow
+
+            log.warning("DEMO MODE: scripted LLM, simulated AWS. Nothing is deployed.")
+            app.state.workflow = build_demo_workflow(settings)
+        else:
+            app.state.workflow = build_workflow(settings)
+    app.state.workflow.recover_interrupted()
+    yield
+
+
+app = FastAPI(
+    title="CloudForge",
+    description="Natural language to reviewed, policy-checked, deployable AWS infrastructure.",
+    version="2.0.0",
+    lifespan=lifespan,
 )
 
-app = FastAPI()
-init_db()
+
+# The review console (static HTML/CSS/JS, no build step). It holds no data
+# itself; every API call it makes still needs the X-API-Key.
+app.mount("/ui", StaticFiles(directory=PROJECT_ROOT / "app" / "static", html=True), name="ui")
 
 
-class TemplateType(str, Enum):
-    cloudformation = "cloudformation"
-    terraform = "terraform"
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse(url="/ui/")
 
 
-class GenerateRequest(BaseModel):
-    request: str
-    template_type: TemplateType
+def get_workflow(request: Request) -> Workflow:
+    return request.app.state.workflow
 
 
-@app.get("/")
-def home():
-    return {"message": "AI Infra Template Generator"}
+@app.exception_handler(WorkflowError)
+async def workflow_error_handler(_: Request, exc: WorkflowError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
 
 
-@app.post("/generate-template")
-def generate_template(data: GenerateRequest):
-    user_request = data.request
-    template_type = data.template_type.value
+def _view(record: dict) -> RequestView:
+    return RequestView(**{k: v for k, v in record.items() if k in RequestView.model_fields})
 
-    prompt_files = {
-        "cloudformation": "prompts/cloudformation_prompt.txt",
-        "terraform": "prompts/terraform_prompt.txt"
-    }
 
-    extensions = {
-        "cloudformation": "yaml",
-        "terraform": "tf"
-    }
-
-    context = get_context(user_request)
-
-    with open(prompt_files[template_type], "r") as file:
-        prompt_template = file.read()
-
-    prompt = prompt_template.format(
-        context=context,
-        user_request=user_request
-    )
-
-    llm = ChatGoogleGenerativeAI(
-        model="gemini-2.5-flash"
-    )
-
-    response = llm.invoke(prompt)
-
-    output = response.content.replace("```yaml", "").replace("```hcl", "").replace("```terraform", "").replace("```", "").strip()
-
-    request_id = str(uuid.uuid4())
-    file_path = f"generated/{request_id}.{extensions[template_type]}"
-
-    with open(file_path, "w") as file:
-        file.write(output)
-
-    save_request(
-        request_id=request_id,
-        user_request=user_request,
-        template_type=template_type,
-        file_path=file_path,
-        status="PENDING",
-        created_at=datetime.utcnow().isoformat())
-    print("Saved request to DB:", request_id)
+# --------------------------------------------------------------------------- #
+@app.get("/health", tags=["meta"])
+def health():
+    settings = get_settings()
+    demo = {"demo_mode": True, "demo_api_key": settings.api_key} if settings.demo_mode else {}
     return {
-        "request_id": request_id,
-        "template_type": template_type,
-        "template": output
+        "status": "ok",
+        "region": settings.aws_region,
+        **demo,
+        "auth_configured": bool(settings.api_key),
+        "llm_configured": bool(settings.google_api_key),
+        "tools": {
+            "terraform": resolve_tool(settings.terraform_bin) is not None,
+            "cfn-lint": resolve_tool(settings.cfn_lint_bin) is not None,
+            "checkov": resolve_tool(settings.checkov_bin) is not None,
+        },
+        "s3_archive": bool(settings.s3_bucket_name),
+        "remote_state": bool(settings.tf_state_bucket),
     }
 
 
-@app.post("/approve/{request_id}")
-def approve_template(request_id: str):
-    request_data = get_request(request_id)
+@app.post("/templates", response_model=RequestView, status_code=status.HTTP_201_CREATED,
+          tags=["templates"])
+def generate_template(
+    body: GenerateRequest,
+    wf: Workflow = Depends(get_workflow),
+    actor: str = Depends(require_api_key),
+):
+    """Generate a template, then validate, policy-check and auto-repair it.
+    Ends in PENDING_REVIEW (passed) or VALIDATION_FAILED (see `checks`)."""
+    return _view(wf.generate(body.request, body.template_type, actor))
 
-    if not request_data:
-        raise HTTPException(
-            status_code=404,
-            detail="Request not found"
-        )
 
-    template_type = request_data[2]
-    file_path = request_data[3]
-    extension = file_path.split(".")[-1]
+@app.get("/templates", response_model=list[RequestView], tags=["templates"])
+def list_templates(
+    status_filter: Status | None = Query(None, alias="status"),
+    limit: int = Query(50, ge=1, le=500),
+    wf: Workflow = Depends(get_workflow),
+    _: str = Depends(require_api_key),
+):
+    return [_view(r) for r in wf.repo.list(status=status_filter, limit=limit)]
 
-    try:
-        s3_path = upload_template_to_s3(
-            file_path=file_path,
-            request_id=request_id,
-            template_type=template_type,
-            extension=extension
-        )
 
-        validation_result = None
+@app.get("/templates/{request_id}", response_model=RequestView, tags=["templates"])
+def get_template(request_id: str, wf: Workflow = Depends(get_workflow),
+                 _: str = Depends(require_api_key)):
+    return _view(wf.get(request_id))
 
-        if template_type == "terraform":
-            validation_result = run_terraform_plan(
-                file_path=file_path,
-                request_id=request_id
-            )
 
-        elif template_type == "cloudformation":
-            validation_result = validate_cloudformation_template(
-                file_path=file_path
-            )
+@app.get("/templates/{request_id}/events", response_model=list[EventView], tags=["templates"])
+def get_events(request_id: str, wf: Workflow = Depends(get_workflow),
+               _: str = Depends(require_api_key)):
+    wf.get(request_id)
+    return wf.repo.events(request_id)
 
-        return {
-            "status": "approved",
-            "request_id": request_id,
-            "template_type": template_type,
-            "s3_path": s3_path,
-            "validation": validation_result
-        }
 
-    except FileNotFoundError:
-        raise HTTPException(
-            status_code=404,
-            detail="Template file not found"
-        )
+@app.post("/templates/{request_id}/plan", response_model=RequestView,
+          status_code=status.HTTP_202_ACCEPTED, tags=["lifecycle"])
+def plan_template(request_id: str, background: BackgroundTasks,
+                  wf: Workflow = Depends(get_workflow), actor: str = Depends(require_api_key)):
+    """Run `terraform plan -out` / create a CloudFormation change set.
+    PLANNING -> PLANNED | PLAN_FAILED."""
+    record = wf.start_plan(request_id, actor)
+    background.add_task(wf.run_plan, request_id)
+    return _view(record)
 
-@app.post("/deploy/{request_id}")
-def deploy_template(request_id: str):
-    request_data = get_request(request_id)
 
-    if not request_data:
-        raise HTTPException(
-            status_code=404,
-            detail="Request not found"
-        )
+@app.post("/templates/{request_id}/approve", response_model=RequestView, tags=["lifecycle"])
+def approve_template(request_id: str, body: ApproveRequest,
+                     wf: Workflow = Depends(get_workflow), _: str = Depends(require_api_key)):
+    """Approve the reviewed plan. Only allowed from PLANNED. IAM changes need
+    `acknowledge_iam: true`."""
+    return _view(wf.approve(request_id, body))
 
-    template_type = request_data[2]
-    file_path = request_data[3]
 
-    if template_type == "terraform":
-        result = run_terraform_apply(request_id)
+@app.post("/templates/{request_id}/reject", response_model=RequestView, tags=["lifecycle"])
+def reject_template(request_id: str, body: RejectRequest,
+                    wf: Workflow = Depends(get_workflow), _: str = Depends(require_api_key)):
+    return _view(wf.reject(request_id, body))
 
-    elif template_type == "cloudformation":
-        result = deploy_cloudformation_template(
-            file_path=file_path,
-            request_id=request_id
-        )
 
-    else:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported template type: {template_type}"
-        )
+@app.post("/templates/{request_id}/deploy", response_model=RequestView,
+          status_code=status.HTTP_202_ACCEPTED, tags=["lifecycle"])
+def deploy_template(request_id: str, background: BackgroundTasks,
+                    wf: Workflow = Depends(get_workflow), actor: str = Depends(require_api_key)):
+    """Apply the approved plan. Only allowed from APPROVED.
+    DEPLOYING -> DEPLOYED | DEPLOY_FAILED."""
+    record = wf.start_deploy(request_id, actor)
+    background.add_task(wf.run_deploy, request_id)
+    return _view(record)
 
-    return {
-        "request_id": request_id,
-        "template_type": template_type,
-        "deployment": result
-    }
+
+@app.post("/templates/{request_id}/destroy", response_model=RequestView,
+          status_code=status.HTTP_202_ACCEPTED, tags=["lifecycle"])
+def destroy_template(request_id: str, body: DestroyRequest, background: BackgroundTasks,
+                     wf: Workflow = Depends(get_workflow), _: str = Depends(require_api_key)):
+    """Tear down deployed infrastructure. `confirm` must equal the request_id."""
+    record = wf.start_destroy(request_id, body)
+    background.add_task(wf.run_destroy, request_id)
+    return _view(record)

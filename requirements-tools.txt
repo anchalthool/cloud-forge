@@ -1,0 +1,4 @@
+# Policy-as-code scanner. It pins many transitive dependencies, so the
+# Dockerfile installs it into its own virtualenv. Locally you can use
+# `pipx install checkov` or install it into the project venv.
+checkov>=3.2,<4.0

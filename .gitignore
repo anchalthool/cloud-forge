@@ -1,23 +1,23 @@
 .venv/
 venv/
-
 .env
 
-chroma_db/
-terraform_runs/
+# Runtime data: SQLite DB, Chroma index, terraform workspaces/state, plugin cache
+data/
+
+# Eval output
+evals/results/
 
 __pycache__/
 *.pyc
-
-metadata.db
-
-generated/
+.pytest_cache/
+.ruff_cache/
 
 .terraform/
 *.tfstate
 *.tfstate.backup
+tfplan
 
 .idea/
 .vscode/
-
 .DS_Store

@@ -1,28 +1,44 @@
-from dotenv import load_dotenv
-from langchain_text_splitters import CharacterTextSplitter
-from langchain_google_genai import GoogleGenerativeAIEmbeddings
-from langchain_chroma import Chroma
+"""Embed the knowledge base examples into Chroma.
 
-load_dotenv()
+    python -m rag.ingest
 
-with open("docs/aws_rules.txt", "r") as file:
-    text = file.read()
+Idempotent: the collection is reset and rebuilt with stable chunk IDs, so
+running it twice no longer duplicates every chunk. Policies are not
+embedded. They are always injected in full (see rag/retriever.py).
+"""
 
-splitter = CharacterTextSplitter(
-    chunk_size=100,
-    chunk_overlap=20
-)
+from __future__ import annotations
 
-chunks = splitter.split_text(text)
+import argparse
+import logging
 
-embeddings = GoogleGenerativeAIEmbeddings(
-    model="models/gemini-embedding-001"
-)
+from app.config import get_settings
+from rag.knowledge import load_knowledge
+from rag.retriever import chroma_factory
 
-db = Chroma.from_texts(
-    texts=chunks,
-    embedding=embeddings,
-    persist_directory="chroma_db"
-)
+log = logging.getLogger(__name__)
 
-print("Chunks stored in ChromaDB")
+
+def ingest() -> int:
+    settings = get_settings()
+    settings.ensure_dirs()
+    chunks = [c for c in load_knowledge(settings.knowledge_dir) if c.kind == "example"]
+    store = chroma_factory(settings)()
+    store.reset_collection()
+    store.add_texts(
+        texts=[c.text for c in chunks],
+        metadatas=[{**c.metadata(), "chunk_id": c.id} for c in chunks],
+        ids=[c.id for c in chunks],
+    )
+    return len(chunks)
+
+
+def main() -> None:
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    logging.basicConfig(level=logging.INFO)
+    count = ingest()
+    print(f"Indexed {count} example chunks into Chroma")
+
+
+if __name__ == "__main__":
+    main()

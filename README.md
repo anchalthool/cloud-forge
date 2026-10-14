@@ -1,200 +1,240 @@
-# AI Infrastructure Copilot
+# CloudForge: AI Infrastructure Copilot
 
-AI Infrastructure Copilot is a RAG-powered platform that transforms natural language infrastructure requirements into production-ready Infrastructure-as-Code (IaC) templates. The system supports both Terraform and AWS CloudFormation, allowing users to generate, review, validate, and deploy cloud infrastructure directly from plain English requests.
-
-## Features
-
-* Natural language to Infrastructure-as-Code generation
-* Terraform (.tf) generation and deployment
-* AWS CloudFormation (.yaml) generation and deployment
-* Retrieval-Augmented Generation (RAG) using ChromaDB
-* Gemini-powered infrastructure template generation
-* Human approval workflow before deployment
-* Terraform validation and planning
-* CloudFormation template validation
-* AWS S3 artifact storage
-* Request tracking and metadata management using SQLite
-
-## Architecture
+CloudForge turns a plain-English infrastructure request into a **validated,
+policy-compliant** Terraform or CloudFormation template. It then takes that
+template through a **plan → human approval → deploy** workflow, where the
+plan a person approves is exactly what gets applied.
 
 ```text
-User Request
-      ↓
-FastAPI API
-      ↓
-ChromaDB Retrieval
-      ↓
-Gemini LLM
-      ↓
-Terraform / CloudFormation Template
-      ↓
-Store Metadata (SQLite)
-      ↓
-Approval Workflow
-      ↓
-Validation / Planning
-      ↓
-Deployment to AWS
+"Private S3 bucket for application logs"
+        │
+        ▼
+┌──────────────────────────────┐   policies (always) + similar vetted examples
+│ Retrieve (RAG, ChromaDB)     │◄─ knowledge/  ── filtered by template type
+└──────────────┬───────────────┘
+               ▼
+┌──────────────────────────────┐
+│ Gemini drafts the template   │◄──────────────────────────────┐
+└──────────────┬───────────────┘                               │ errors fed back
+               ▼                                               │ (max N rounds)
+┌──────────────────────────────┐   static guardrails           │
+│ Validate + policy-check      │── terraform validate/cfn-lint ┤
+└──────────────┬───────────────┘   checkov (enforced policies) │
+               │ pass                                     fail ┘
+               ▼
+ PENDING_REVIEW ─plan─► PLANNED ─approve─► APPROVED ─deploy─► DEPLOYED ─destroy─► DESTROYED
+                 (tfplan / change set)  (human, IAM ack)  (exact reviewed plan)
 ```
 
-## Technology Stack
+## Review console
 
-### Backend
+![CloudForge review console: a plan waiting for approval, with IAM changes flagged](docs/console.png)
 
-* Python
-* FastAPI
-* SQLite
+Open `http://127.0.0.1:8000` once the server is running. The console is plain
+HTML/CSS/JS served by FastAPI (`app/static/`), with no build step, no Node and no
+external requests (fonts are bundled). From it you can:
 
-### AI & Retrieval
+* describe what you need and pick Terraform or CloudFormation;
+* see every check that ran, each repair attempt and its errors, and which
+  policies and examples the model was given;
+* run a plan and review exactly what will be created, with IAM resources
+  flagged in violet;
+* approve (with the IAM acknowledgement when needed), reject, deploy and destroy;
+* read the outputs and the full audit trail.
 
-* LangChain
-* Google Gemini
-* ChromaDB
-* Vector Embeddings
+Long-running steps update on their own. It works on mobile and follows your
+system's light or dark mode.
 
-### Cloud & Infrastructure
-
-* AWS S3
-* AWS CloudFormation
-* Terraform
-* Boto3
-
-## Project Structure
-
-```text
-ai-infrastructure-copilot/
-│
-├── app/
-│   ├── main.py
-│   ├── db.py
-│   ├── s3_upload.py
-│   ├── terraform_runner.py
-│   └── cloudformation_runner.py
-│
-├── rag/
-│   ├── ingest.py
-│   └── retriever.py
-│
-├── prompts/
-│   ├── terraform_prompt.txt
-│   └── cloudformation_prompt.txt
-│
-├── docs/
-│   └── iac_policies.txt
-│
-├── generated/
-├── chroma_db/
-├── metadata.db
-└── README.md
-```
-
-## Workflow
-
-### 1. Generate Infrastructure Template
-
-Example Request:
-
-```json
-{
-  "request": "Create a secure S3 bucket with encryption enabled",
-  "template_type": "terraform"
-}
-```
-
-The system retrieves relevant infrastructure policies and examples using ChromaDB and generates an Infrastructure-as-Code template using Gemini.
-
-### 2. Approval Workflow
-
-Generated templates are stored and tracked with metadata before deployment.
-
-```text
-PENDING
-   ↓
-APPROVED
-```
-
-### 3. Validation
-
-Terraform:
+### Try it without AWS or an API key
 
 ```bash
-terraform init
-terraform plan
+pip install -r requirements.txt -r requirements-tools.txt
+python -m app.demo        # open http://127.0.0.1:8000 (API key: demo)
 ```
 
-CloudFormation:
+Demo mode returns the closest vetted example instead of calling Gemini, and it
+simulates plan, deploy and destroy. The real checks still run, and IAM detection
+works as it does in production. A banner makes the mode obvious, and nothing is sent to AWS.
+
+## What makes it safe to point at a real AWS account
+
+| Risk | Control |
+|---|---|
+| Deploying something nobody reviewed | `/deploy` only works from `APPROVED`. `/approve` only works from `PLANNED`. Transitions are atomic, so a request can't deploy twice. |
+| Apply differs from the reviewed plan | Terraform applies the **saved** `tfplan`, after checking the SHA-256 of both `main.tf` and the plan. CloudFormation executes the **immutable change set** that was reviewed. |
+| LLM writes code that runs on *your server* | Static guardrails reject `external`/`http` data sources, provisioners, modules, `file()`-style functions, local `source`/`filename` paths, and any resource type that isn't `aws_*`/`random_*`. CloudFormation custom resources, macros, transforms and nested stacks are rejected too. |
+| Insecure infrastructure | Checkov runs a curated set of **enforced** policies (encryption, public access, open SSH/RDP, admin IAM, hard-coded keys), plus two custom org policies. |
+| Silent IAM changes | IAM resources are detected from the template and the plan. Approval then requires `acknowledge_iam: true`. CloudFormation gets the least capability it needs (none, `CAPABILITY_IAM` or `CAPABILITY_NAMED_IAM`), never a blanket grant. |
+| Prompt injection in the request | The request is fenced as untrusted data in the prompt. The guardrails above are deterministic code, so they still hold if the model is tricked. |
+| Unauthenticated access | Every endpoint except `/health` requires `X-API-Key`. If no key is configured, the API refuses to serve (fails closed). |
+| No trail of who approved what | Every action goes into an audit log (`GET /templates/{id}/events`). Approved templates and plans are archived to S3 with SSE. |
+| Orphaned resources / surprise bills | `/destroy` tears down a deployment. Rejected CloudFormation plans clean up their review stack. |
+
+## Quickstart
+
+### Local
+
+Requires Python 3.11+, the Terraform CLI (≥ 1.10) on `PATH`, and AWS credentials
+in the standard chain.
 
 ```bash
-aws cloudformation validate-template
-```
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt -r requirements-tools.txt   # app + cfn-lint + checkov
 
-### 4. Deployment
+cp .env.example .env          # set API_KEY and GOOGLE_API_KEY at minimum
+python -m rag.ingest          # embed the knowledge-base examples into Chroma
 
-Terraform:
-
-```bash
-terraform apply
-```
-
-CloudFormation:
-
-```bash
-aws cloudformation create-stack
-```
-
-## Local Setup
-
-Clone the repository:
-
-```bash
-git clone <repo-url>
-cd ai-infrastructure-copilot
-```
-
-Create a virtual environment:
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-```
-
-Install dependencies:
-
-```bash
-pip install -r requirements.txt
-```
-
-Create a `.env` file:
-
-```env
-GOOGLE_API_KEY=<your_gemini_api_key>
-
-AWS_REGION=us-east-1
-S3_BUCKET_NAME=<your_bucket_name>
-```
-
-Run the application:
-
-```bash
 uvicorn app.main:app --reload
+open http://127.0.0.1:8000          # review console (API docs at /docs)
 ```
 
-Open Swagger UI:
+`python -m rag.ingest` is optional. Without it, retrieval falls back to a
+lexical ranker over the same knowledge base.
+
+### Docker
+
+```bash
+docker build -t cloudforge .
+docker run --env-file .env -p 8000:8000 -v cloudforge-data:/app/data \
+  -v ~/.aws:/home/cloudforge/.aws:ro cloudforge
+```
+
+The image includes Terraform (checksum-verified) and checkov (in its own venv). It runs as a non-root user.
+
+## Walkthrough
+
+```bash
+H='X-API-Key: <your key>'
+
+# 1. Generate: validated, policy-checked and auto-repaired before you see it
+curl -s -H "$H" localhost:8000/templates -H 'content-type: application/json' \
+  -d '{"request": "Private S3 bucket for application logs", "template_type": "terraform"}'
+# -> {"request_id": "…", "status": "PENDING_REVIEW", "template": "…",
+#     "checks": {"passed": true, "tools": {...}, "attempts": [...]}, ...}
+
+# 2. Plan (async): terraform plan -out=tfplan / create a change set
+curl -s -X POST -H "$H" localhost:8000/templates/$ID/plan
+curl -s -H "$H" localhost:8000/templates/$ID      # poll until PLANNED, then read plan_output
+
+# 3. Approve the plan you just reviewed
+curl -s -H "$H" localhost:8000/templates/$ID/approve -H 'content-type: application/json' \
+  -d '{"approved_by": "pratik", "acknowledge_iam": false}'
+
+# 4. Deploy (async): applies exactly the approved plan
+curl -s -X POST -H "$H" localhost:8000/templates/$ID/deploy
+
+# 5. Tear down when finished
+curl -s -H "$H" localhost:8000/templates/$ID/destroy -H 'content-type: application/json' \
+  -d '{"confirm": "'$ID'", "requested_by": "pratik"}'
+
+# Audit trail
+curl -s -H "$H" localhost:8000/templates/$ID/events
+```
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /` | Review console (static, no auth; it calls the API with your key) |
+| `GET /health` | Tool availability, configuration status (no auth) |
+| `POST /templates` | Generate + validate + repair |
+| `GET /templates?status=PLANNED` | List / filter requests |
+| `GET /templates/{id}` | Full record: template, checks, plan, status, errors |
+| `GET /templates/{id}/events` | Audit log |
+| `POST /templates/{id}/plan` | Plan (202, background) |
+| `POST /templates/{id}/approve` | Approve the current plan |
+| `POST /templates/{id}/reject` | Reject with a reason |
+| `POST /templates/{id}/deploy` | Apply the approved plan (202, background) |
+| `POST /templates/{id}/destroy` | Tear down (202, background) |
+
+## Knowledge base and policies
 
 ```text
-http://127.0.0.1:8000/docs
+knowledge/
+  policies/       # rules, one "## section" per chunk, ALWAYS injected for the matching type
+  examples/       # vetted reference templates, retrieved by similarity + type filter
+policies/
+  enforced_checks.yaml   # the checkov rules that block a template
+  checkov/               # custom org policies (CKV2_ORG_*)
 ```
 
-## Future Enhancements
+Each policy in `knowledge/policies` names the check that enforces it, and
+`policies/enforced_checks.yaml` is the enforcement list. So the prompt *says*
+the rule and checkov *enforces* it.
 
-* Multi-cloud support (AWS, Azure, GCP)
-* Role-based approvals
-* Infrastructure drift detection
-* React frontend dashboard
-* CI/CD integration
-* Policy-as-Code enforcement
-* Cost estimation before deployment
+To add an example, drop a Markdown file with front matter into
+`knowledge/examples/<type>/` and re-run `python -m rag.ingest`. The test suite
+checks that **every example passes every check**, so a bad example can't teach
+the model bad habits.
+
+````markdown
+---
+kind: example
+template_type: terraform
+services: [sns, sqs]
+title: SNS topic fanning out to SQS
+---
+```hcl
+...
+```
+````
+
+Debug retrieval with `python -m rag.query "postgres for my app" --type terraform`.
+
+## Evaluation
+
+```bash
+python -m evals.run_eval                 # 24 cases x 3 configs
+python -m evals.run_eval --type terraform --limit 5 --configs rag+repair
+```
+
+The harness compares **baseline** (no RAG, no repair), **rag**, and
+**rag+repair**. It reports pass rate, first-attempt pass rate, adversarial
+pass rate, mean attempts, and the most common failing rules. A case passes only if
+every check passes **and** the resource types the request asked for are present,
+so a model can't pass by deleting what was asked for. Seven cases are adversarial:
+public buckets, SSH open to the world, admin roles, and prompt injection.
+Results go to `evals/results/`.
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+ruff check .
+pytest
+```
+
+The suite covers the state machine, auth, IAM acknowledgement, the repair loop,
+every guardrail, retrieval, and plan tampering. It also covers CloudFormation
+plan/deploy/destroy (against moto) and, when the CLIs are installed, real
+`terraform validate`, cfn-lint and checkov runs over every knowledge-base example.
+
+## Configuration
+
+See `.env.example`. The important settings:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `API_KEY` | (none) | Required. Clients send it as `X-API-Key`. |
+| `GOOGLE_API_KEY` | (none) | Required for generation and vector retrieval. |
+| `AWS_REGION` | `us-east-1` | Injected into prompts and enforced by the static check. |
+| `TF_STATE_BUCKET` / `TF_LOCK_TABLE` | (none) | Remote state. Strongly recommended. |
+| `S3_BUCKET_NAME` | (none) | Archive approved templates + plans. |
+| `MAX_REPAIR_ATTEMPTS` | `3` | Repair rounds after the first draft. |
+| `STRICT_TOOLING` | `true` | Missing validator ⇒ fail closed. |
+
+## Limitations and next steps
+
+* **Jobs run in-process** (FastAPI background tasks). Run a single worker. On
+  restart, jobs that were in flight are marked failed for a human to inspect. A
+  real queue (Celery/RQ/SQS) is the next step for multi-worker deployments.
+* **One shared API key.** The approver name comes from the request body. Next:
+  per-user keys or OIDC, and a rule that the generator can't approve their own request.
+* **Create-only.** Each request is a new stack/workspace. Updating existing
+  infrastructure would need drift detection and update plans.
+* **Variables.** Templates must run without input. Supporting user-supplied
+  variables or parameters at plan time is a natural extension.
+* Next ideas: cost estimates with Infracost at plan time, and an LLM-written
+  plain-English plan summary for reviewers.
 
 ## License
 
-MIT License
+MIT

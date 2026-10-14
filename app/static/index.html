@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CloudForge</title>
+  <meta name="description" content="Describe infrastructure in plain English, review the plan, approve, deploy.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232346D1'/%3E%3Cpath d='M9 21h14M11 16h10M13 11h6' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <a class="brand" href="#/" aria-label="CloudForge home">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7"/>
+        <path d="M9 21h14M11 16h10M13 11h6"/>
+      </svg>
+      <span>CloudForge</span>
+    </a>
+    <div class="health" id="health" aria-label="Server status"></div>
+    <button class="btn ghost small" id="key-btn" type="button">API key</button>
+  </header>
+
+  <div class="demo-banner" id="demo-banner" hidden>
+    Demo mode: generation uses vetted examples, and plans and deployments are simulated. Nothing is sent to AWS.
+  </div>
+
+  <div class="shell" id="shell">
+    <aside class="sidebar" aria-label="Requests">
+      <div class="sidebar-head">
+        <a class="btn primary block" href="#/new">New request</a>
+        <label class="filter">
+          <span class="visually-hidden">Show</span>
+          <select id="filter">
+            <option value="all">All requests</option>
+            <option value="waiting">Waiting on you</option>
+            <option value="running">In progress</option>
+            <option value="live">Deployed</option>
+            <option value="failed">Failed</option>
+            <option value="closed">Closed</option>
+          </select>
+        </label>
+      </div>
+      <ol class="req-list" id="req-list"></ol>
+    </aside>
+
+    <main class="main" id="main" tabindex="-1"></main>
+  </div>
+
+  <dialog id="key-dialog" class="dialog">
+    <form method="dialog" id="key-form">
+      <h2>Connect to this server</h2>
+      <p>Enter the API key set as <code>API_KEY</code> in the server's <code>.env</code>. It's stored in this browser only.</p>
+      <label class="field">
+        <span>API key</span>
+        <input id="key-input" type="password" autocomplete="off" required>
+      </label>
+      <div class="actions">
+        <button class="btn primary" value="save">Save key</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="action-dialog" class="dialog">
+    <form method="dialog" id="action-form"></form>
+  </dialog>
+
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

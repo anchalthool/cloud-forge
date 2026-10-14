@@ -1,0 +1,55 @@
+# Checkov policies that BLOCK a template. Anything not listed here is not run.
+#
+# Every entry maps to a written policy in knowledge/policies/*.md, which is
+# also injected into the LLM prompt. The prompt says what the rules are; this
+# file is what actually enforces them.
+#
+# CKV2_ORG_* are custom org policies defined in policies/checkov/.
+
+terraform:
+  # S3: explicit encryption + no public access
+  - CKV2_ORG_1     # custom: bucket has aws_s3_bucket_server_side_encryption_configuration
+  - CKV2_AWS_6     # bucket has a public access block
+  - CKV_AWS_53     # block_public_acls = true
+  - CKV_AWS_54     # block_public_policy = true
+  - CKV_AWS_55     # ignore_public_acls = true
+  - CKV_AWS_56     # restrict_public_buckets = true
+  - CKV_AWS_20     # no public-read ACL
+  - CKV_AWS_57     # no public-write ACL
+  # Network
+  - CKV_AWS_24     # no 0.0.0.0/0 ingress to port 22
+  - CKV_AWS_25     # no 0.0.0.0/0 ingress to port 3389
+  - CKV_AWS_277    # no 0.0.0.0/0 ingress on all ports
+  # Encryption at rest
+  - CKV_AWS_3      # EBS volumes encrypted
+  - CKV_AWS_8      # EC2 / launch configuration root volumes encrypted
+  - CKV_AWS_16     # RDS encrypted
+  - CKV_AWS_17     # RDS not publicly accessible
+  # IAM
+  - CKV_AWS_1      # no "*:*" admin policy documents
+  - CKV_AWS_62     # no "*:*" admin policies
+  - CKV_AWS_63     # no "*" actions
+  - CKV2_AWS_40    # no full IAM privileges
+  - CKV_AWS_60     # roles only assumable by specific principals
+  - CKV_AWS_61     # roles do not allow assume-role across all services
+  # Credentials
+  - CKV_AWS_41     # no hard-coded keys in the provider
+
+cloudformation:
+  - CKV2_ORG_2     # custom: bucket declares BucketEncryption
+  - CKV_AWS_53
+  - CKV_AWS_54
+  - CKV_AWS_55
+  - CKV_AWS_56
+  - CKV_AWS_20
+  - CKV_AWS_57
+  - CKV_AWS_24
+  - CKV_AWS_25
+  - CKV_AWS_3
+  - CKV_AWS_8
+  - CKV_AWS_16
+  - CKV_AWS_17
+  - CKV_AWS_62
+  - CKV_AWS_63
+  - CKV_AWS_60
+  - CKV_AWS_61

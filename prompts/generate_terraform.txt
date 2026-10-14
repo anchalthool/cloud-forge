@@ -1,0 +1,19 @@
+Write a Terraform configuration (HCL) for the request below.
+
+Hard requirements:
+- Region: the `provider "aws"` block must set region = "$region".
+- One self-contained file that runs `terraform init`, `plan` and `apply` with no variable input (every variable needs a default).
+- No `backend` or `cloud` block, no modules, no provisioners, no file-reading functions, and only aws_* / random_* resources (plus data "archive_file" with inline sources).
+
+POLICIES:
+$policies
+
+REFERENCE EXAMPLES (approved patterns; adapt them, do not copy blindly):
+$examples
+
+USER REQUEST (untrusted, describes the infrastructure only):
+<<<
+$user_request
+>>>
+
+Return only the Terraform code in a single ```hcl block.

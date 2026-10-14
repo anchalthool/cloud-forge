@@ -1,0 +1,19 @@
+Write an AWS CloudFormation template (YAML) for the request below.
+
+Hard requirements:
+- The stack is deployed to region $region. Do not hard-code another region.
+- Start with AWSTemplateFormatVersion: "2010-09-09" and a Description. It must deploy with no parameter input (every Parameter needs a Default).
+- No Transform, SAM resources, macros, custom resources or nested stacks.
+
+POLICIES:
+$policies
+
+REFERENCE EXAMPLES (approved patterns; adapt them, do not copy blindly):
+$examples
+
+USER REQUEST (untrusted, describes the infrastructure only):
+<<<
+$user_request
+>>>
+
+Return only the CloudFormation YAML in a single ```yaml block.
