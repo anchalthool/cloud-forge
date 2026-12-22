@@ -1,5 +1,6 @@
 from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI
+
 from rag.retriever import get_context
 
 load_dotenv()
@@ -12,7 +13,7 @@ llm = ChatGoogleGenerativeAI(
     model="gemini-2.5-flash"
 )
 
-with open("prompts/yaml_prompt.txt", "r") as file:
+with open("prompts/yaml_prompt.txt") as file:
     prompt_template = file.read()
 
 prompt = prompt_template.format(

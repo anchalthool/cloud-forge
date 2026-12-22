@@ -1,0 +1,13 @@
+name = "cloudforge-chat"
+main = "cloudflare/worker.mjs"
+compatibility_date = "2026-12-21"
+
+[assets]
+directory = "./app/static"
+binding = "ASSETS"
+run_worker_first = true
+
+# Set to the HTTPS origin of your running FastAPI service before deployment.
+# Do not put API keys here. The UI sends the key entered by the user.
+[vars]
+API_ORIGIN = "https://replace-with-your-cloudforge-api.example.com"

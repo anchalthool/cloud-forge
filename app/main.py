@@ -15,6 +15,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Query, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.chat import install_chat
 from app.config import PROJECT_ROOT, get_settings
 from app.container import build_workflow
 from app.models import (
@@ -72,6 +73,9 @@ def root():
 
 def get_workflow(request: Request) -> Workflow:
     return request.app.state.workflow
+
+
+install_chat(app, get_workflow)
 
 
 @app.exception_handler(WorkflowError)

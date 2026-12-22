@@ -1,4 +1,5 @@
 import os
+
 import boto3
 
 
@@ -8,7 +9,7 @@ def validate_cloudformation_template(file_path):
         region_name=os.getenv("AWS_REGION")
     )
 
-    with open(file_path, "r") as file:
+    with open(file_path) as file:
         template_body = file.read()
 
     client.validate_template(
@@ -28,7 +29,7 @@ def deploy_cloudformation_template(file_path, request_id):
         region_name=os.getenv("AWS_REGION")
     )
 
-    with open(file_path, "r") as file:
+    with open(file_path) as file:
         template_body = file.read()
 
     stack_name = f"ai-infra-{request_id[:8]}"
