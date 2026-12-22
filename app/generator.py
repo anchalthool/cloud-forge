@@ -20,6 +20,7 @@ from pathlib import Path
 from string import Template
 
 from app.checks import Checker, CheckReport, run_checks
+from app.checks.requirements import QueueNameChecker, requested_queue_name
 from app.extraction import extract_code
 from app.llm import LLM
 from app.models import TemplateType
@@ -125,7 +126,10 @@ class TemplateGenerator:
             user_request=request,
         )
 
-        checkers = self.checkers_for(template_type)
+        checkers = list(self.checkers_for(template_type))
+        queue_name = requested_queue_name(user_request)
+        if queue_name:
+            checkers.append(QueueNameChecker(queue_name, template_type.value))
         fmt = self.formatter_for(template_type)
         attempts: list[Attempt] = []
         workdir = self.scratch_dir / uuid.uuid4().hex

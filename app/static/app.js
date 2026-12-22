@@ -10,6 +10,15 @@ const store = {
   set(key, value) { try { localStorage.setItem(`cloudforge.${key}`, value); } catch { /* private mode */ } },
 };
 
+// Older chat revisions stored the internal context prompt as their request label.
+function requestLabel(text) {
+  if (text?.startsWith('Generate a complete revised infrastructure template using this conversation.')) {
+    try { return JSON.parse(text.slice(text.indexOf('\n') + 1)).latest_request || text; }
+    catch { /* Legacy or malformed record: preserve the original. */ }
+  }
+  return text;
+}
+
 // ---------------------------------------------------------------- vocabulary
 const STATUS = {
   PENDING_REVIEW:    { label: "Ready to plan",   tone: "info" },
@@ -229,7 +238,7 @@ function renderList() {
     return h("li", {},
       h("a", { href: `#/r/${r.request_id}`, "aria-current": r.request_id === currentId ? "page" : null },
         h("span", { class: `dot tone-${s.tone}`, "aria-hidden": "true" }),
-        h("span", { class: "text" }, r.user_request),
+        h("span", { class: "text" }, requestLabel(r.user_request)),
         h("span", { class: "meta" }, h("span", {}, s.label), h("span", {}, TYPE_LABEL[r.template_type]), h("span", {}, ago(r.created_at)))));
   }));
 }
@@ -386,7 +395,7 @@ function renderDetail() {
   const s = STATUS[r.status] || { label: r.status, tone: "neutral" };
   const page = h("div", { class: "page" },
     h("a", { class: "btn ghost small back", href: "#/" }, "All requests"),
-    h("h1", { class: "request-text" }, r.user_request),
+    h("h1", { class: "request-text" }, requestLabel(r.user_request)),
     h("div", { class: "meta-row" },
       h("span", { class: `pill tone-${s.tone}` }, s.label),
       h("span", { class: "tag" }, TYPE_LABEL[r.template_type]),
@@ -565,7 +574,7 @@ function renderNext(r) {
       h("h2", {}, `Template still fails ${errors} ${errors === 1 ? "check" : "checks"}`),
       h("p", {}, `CloudForge tried ${r.generation_attempts} times. The errors are under Checks. Rephrase the request as a new one, or reject this one.`),
       h("div", { class: "actions" },
-        h("button", { class: "btn primary", onclick: () => { location.hash = "#/new"; setTimeout(() => renderComposer(r.user_request, r.template_type)); } }, "Rephrase as a new request"),
+        h("button", { class: "btn primary", onclick: () => { location.hash = "#/new"; setTimeout(() => renderComposer(requestLabel(r.user_request), r.template_type)); } }, "Rephrase as a new request"),
         h("span", { class: "spacer" }),
         h("button", { class: "btn ghost", onclick: rejectDialog }, "Reject"))],
     PLANNING: () => busy("Planning", `${tfVerb}. This page updates on its own.`),
@@ -602,7 +611,7 @@ function renderNext(r) {
     DESTROYED: () => [
       h("h2", {}, "Destroyed"),
       h("p", {}, "Everything this request created has been removed."),
-      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => { location.hash = "#/new"; setTimeout(() => renderComposer(r.user_request, r.template_type)); } }, "Start a similar request"))],
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => { location.hash = "#/new"; setTimeout(() => renderComposer(requestLabel(r.user_request), r.template_type)); } }, "Start a similar request"))],
     DESTROY_FAILED: () => [
       h("h2", {}, "Destroy failed"),
       errorBox,
@@ -611,7 +620,7 @@ function renderNext(r) {
     REJECTED: () => [
       h("h2", {}, `Rejected by ${r.rejected_by}`),
       h("p", {}, r.rejection_reason),
-      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => { location.hash = "#/new"; setTimeout(() => renderComposer(r.user_request, r.template_type)); } }, "Start a new request from this one"))],
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => { location.hash = "#/new"; setTimeout(() => renderComposer(requestLabel(r.user_request), r.template_type)); } }, "Start a new request from this one"))],
   };
   return h("section", { class: "next", "aria-label": "Next step" }, (views[r.status] || (() => [h("p", {}, r.status)]))());
 }

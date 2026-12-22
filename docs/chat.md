@@ -87,3 +87,10 @@ console API key dialog and authenticated API client. Old `/ui/chat.html` links
 redirect to this route. Return to Chat from any revision to resume the saved
 conversation. Localhost and the Cloudflare domain still have separate browser
 storage, so each origin needs its key entered once.
+
+Explicit `queue named ...` requests now receive a functional name check in
+addition to security/tool checks. A missing literal CloudFormation `QueueName`
+or Terraform `name` enters the existing repair loop. This bounded check does
+not verify arbitrary natural-language requirements or computed queue names.
+The console displays the latest user message for legacy chat request records,
+while preserving the full generation context in backend storage.
