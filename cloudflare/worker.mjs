@@ -3,10 +3,11 @@
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === '/') return Response.redirect(`${url.origin}/ui/chat.html`, 302);
+    if (url.pathname === '/') return Response.redirect(`${url.origin}/ui/index.html`, 302);
     if (url.pathname.startsWith('/ui/')) {
       const asset = new URL(request.url);
       asset.pathname = asset.pathname.slice(3) || '/';
+      if (asset.pathname === '/') asset.pathname = '/index.html';
       return env.ASSETS.fetch(new Request(asset, request));
     }
     if (!/^\/(health|templates|conversations)(\/|$)/.test(url.pathname)) {

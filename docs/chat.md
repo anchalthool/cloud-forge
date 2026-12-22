@@ -79,3 +79,11 @@ workloads, move generation into a durable queue and return a job ID to poll.
 
 Worker routing checks: `node --test cloudflare/worker.test.mjs`.
 Backend checks: `python -m pytest`.
+
+## Integrated console
+
+Chat now opens at `/ui/index.html#/chat` inside the main console. It uses the
+console API key dialog and authenticated API client. Old `/ui/chat.html` links
+redirect to this route. Return to Chat from any revision to resume the saved
+conversation. Localhost and the Cloudflare domain still have separate browser
+storage, so each origin needs its key entered once.

@@ -39,3 +39,13 @@ test('forwards auth and body only to the configured backend without following re
     assert.equal(response.status, 201);
   } finally { globalThis.fetch = original; }
 });
+
+test('root opens the main console and /ui/ resolves index.html', async () => {
+  const redirect = await worker.fetch(new Request('https://chat.example/'), {});
+  assert.equal(redirect.headers.get('Location'), 'https://chat.example/ui/index.html');
+  let path;
+  await worker.fetch(new Request('https://chat.example/ui/'), {
+    ASSETS: { fetch: async (request) => { path = new URL(request.url).pathname; return new Response('console'); } },
+  });
+  assert.equal(path, '/index.html');
+});

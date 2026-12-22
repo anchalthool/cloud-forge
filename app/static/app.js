@@ -1,3 +1,4 @@
+import { mountChat } from './chat-panel.js';
 // CloudForge review console. Plain ES modules, no build step.
 // Talks to the same-origin API with the X-API-Key header.
 
@@ -235,13 +236,19 @@ function renderList() {
 $("#filter").addEventListener("change", renderList);
 
 // ------------------------------------------------------------------ router
+let disposeChat = null;
 function route() {
+  disposeChat?.();
+  disposeChat = null;
   clearTimeout(state.pollTimer);
   const hash = location.hash || "#/";
   const [, view, id] = hash.split("/");
   const main = $("#main");
-  $("#shell").classList.toggle("has-page", view === "new" || view === "r");
-  if (view === "r" && id) {
+  $("#shell").classList.toggle("has-page", view === "new" || view === "r" || view === "chat");
+  if (view === "chat") {
+    state.current = null;
+    disposeChat = mountChat(main, api);
+  } else if (view === "r" && id) {
     if (state.current?.request_id !== id) { state.current = null; state.tab = "template"; }
     loadRequest(id);
   } else if (view === "new") {

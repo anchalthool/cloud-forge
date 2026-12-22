@@ -13,3 +13,7 @@
 #status { min-height:24px; }
 button:disabled { opacity:.55; cursor:wait; }
 @media(max-width:700px) { .chat-layout { grid-template-columns:1fr; } .chat-sidebar { border-right:0; border-bottom:1px solid #dce0e8; } .chat-main { padding:24px 18px; } }
+
+.main .chat-layout { min-height:0; grid-template-columns:200px minmax(0,1fr); }
+.main .chat-main { min-width:0; padding:24px; }
+@media(max-width:1000px) { .main .chat-layout { grid-template-columns:1fr; } }
