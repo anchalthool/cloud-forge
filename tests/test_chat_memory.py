@@ -1,4 +1,5 @@
 import pytest
+
 from app.chat import Chat
 from tests.conftest import HEADERS
 
