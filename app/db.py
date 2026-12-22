@@ -62,6 +62,23 @@ CREATE TABLE IF NOT EXISTS request_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_request_events_request ON request_events(request_id);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    conversation_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    template_type TEXT NOT NULL,
+    busy INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL REFERENCES conversations(conversation_id),
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    request_id TEXT REFERENCES iac_requests(request_id),
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_conversation ON chat_messages(conversation_id, id);
 """
 
 JSON_COLUMNS = {"checks", "plan_summary", "deployment"}

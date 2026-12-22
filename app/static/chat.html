@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CloudForge · Infrastructure chat</title>
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="chat.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./">CloudForge</a>
+    <span>Infrastructure chat</span>
+    <a class="btn ghost small" href="./">Review console</a>
+  </header>
+  <div class="chat-layout">
+    <aside class="chat-sidebar">
+      <label class="field">API key <input id="key" type="password" autocomplete="off"></label>
+      <button class="btn ghost" id="connect">Connect</button>
+      <label class="field">Template format
+        <select id="format"><option value="terraform">Terraform</option><option value="cloudformation">CloudFormation</option></select>
+      </label>
+      <button class="btn primary" id="new">New conversation</button>
+      <nav id="sessions" aria-label="Saved conversations"></nav>
+    </aside>
+    <main class="chat-main">
+      <div class="eyebrow">DESCRIBE · REFINE · REVIEW</div>
+      <h1>Build infrastructure, one conversation at a time.</h1>
+      <p>Start with what you need, then refine it. CloudForge remembers earlier requests and checks every revision.</p>
+      <p id="demo" hidden>Demo mode uses scripted examples. Follow-up changes are saved, but example templates do not implement arbitrary requests. AWS actions are simulated.</p>
+      <div id="messages" aria-live="polite"></div>
+      <form id="composer">
+        <label class="field" for="message">What should we build or change?</label>
+        <textarea id="message" rows="4" minlength="5" maxlength="4000" required placeholder="Create a private S3 bucket for application logs…"></textarea>
+        <div class="actions"><button class="btn primary" id="send">Generate revision</button></div>
+      </form>
+      <p id="status" role="status"></p>
+      <p class="chat-note">Templates require plan review and explicit approval before deployment. This shared workspace uses one API key.</p>
+    </main>
+  </div>
+  <script type="module" src="chat.js"></script>
+</body>
+</html>

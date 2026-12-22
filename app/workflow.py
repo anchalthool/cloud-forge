@@ -101,6 +101,13 @@ class Workflow:
     def recover_interrupted(self) -> None:
         """Jobs run in-process; if the server died mid-job the row is stuck.
         Mark it failed so a human can look (and retry/destroy)."""
+        with self.repo._connect() as conn:
+            conn.execute(
+                "INSERT INTO chat_messages (conversation_id, role, content, created_at) "
+                "SELECT conversation_id, 'assistant', ?, ? FROM conversations WHERE busy = 1",
+                ("Generation was interrupted by a server restart. Please try again.", utcnow()),
+            )
+            conn.execute("UPDATE conversations SET busy = 0 WHERE busy = 1")
         stuck = {Status.PLANNING: Status.PLAN_FAILED,
                  Status.DEPLOYING: Status.DEPLOY_FAILED,
                  Status.DESTROYING: Status.DESTROY_FAILED}

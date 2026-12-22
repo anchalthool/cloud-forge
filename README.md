@@ -238,3 +238,25 @@ See `.env.example`. The important settings:
 ## License
 
 MIT
+
+### Infrastructure chat
+
+Open `/ui/chat.html` and connect with the configured API key. Start a Terraform
+or CloudFormation conversation, then request revisions in the same conversation.
+SQLite stores messages and links each generated revision to its validation and
+plan review. Earlier requests and the latest template are included in subsequent
+generation calls. Keep the data directory on persistent storage.
+
+Chat generation does not deploy infrastructure. Follow the review console to
+inspect checks, create a plan, and explicitly approve it. One API key represents
+a trusted shared workspace; this is not per-user isolation. Generation runs in
+process, with a busy flag preventing overlapping turns. Interrupted turns are
+marked on server restart; use a single server process. Cloudflare-hosted workflow
+coordination and resumable generation are not implemented yet.
+
+For a local demonstration, run `python -m app.demo` and visit
+`http://127.0.0.1:8000/ui/chat.html`. Demo responses use scripted examples;
+use the configured Gemini integration to generate actual requested revisions.
+
+See [chat setup and Cloudflare deployment](docs/chat.md) for the Worker entry point
+and backend configuration.
